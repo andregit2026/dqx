@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Databricks DQX - Functionality Summary</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.7;
+    color: #24292f;
+    background: #ffffff;
+    max-width: 1050px;
+    margin: 0 auto;
+    padding: 40px 32px 80px;
+  }
+  h1 { font-size: 2em; border-bottom: 2px solid #e1600a; padding-bottom: 10px; margin-top: 0; color: #1a1a1a; }
+  h2 { font-size: 1.4em; border-bottom: 1px solid #d0d7de; padding-bottom: 6px; margin-top: 2.2em; color: #0969da; }
+  h3 { font-size: 1.15em; margin-top: 1.6em; color: #24292f; }
+  a { color: #0969da; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    background: #f3f4f6;
+    border: 1px solid #e1e4e8;
+    border-radius: 4px;
+    padding: 2px 5px;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.88em;
+    color: #c0392b;
+  }
+  pre {
+    background: #1e1e2e;
+    border-radius: 8px;
+    padding: 18px 20px;
+    overflow-x: auto;
+    margin: 16px 0;
+    border: 1px solid #30363d;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #cdd6f4;
+    font-size: 0.87em;
+    line-height: 1.6;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 18px 0;
+    font-size: 0.93em;
+  }
+  th {
+    background: #0969da;
+    color: #ffffff;
+    padding: 9px 14px;
+    text-align: left;
+    font-weight: 600;
+  }
+  td {
+    padding: 8px 14px;
+    border-bottom: 1px solid #e1e4e8;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #f6f8fa; }
+  tr:hover td { background: #eaf3ff; }
+  blockquote {
+    margin: 0;
+    padding: 12px 16px;
+    border-left: 4px solid #0969da;
+    background: #f0f7ff;
+    border-radius: 0 6px 6px 0;
+    color: #444;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid #e1e4e8;
+    margin: 32px 0;
+  }
+  ul, ol { padding-left: 1.6em; }
+  li { margin: 4px 0; }
+  .toc {
+    background: #f6f8fa;
+    border: 1px solid #e1e4e8;
+    border-radius: 8px;
+    padding: 18px 24px;
+    margin-bottom: 36px;
+    display: inline-block;
+    min-width: 260px;
+  }
+  .toc::before { content: "Contents"; font-weight: 700; font-size: 1em; display: block; margin-bottom: 8px; }
+  .toc ul { margin: 0; padding-left: 1.2em; }
+  .toc li { margin: 3px 0; font-size: 0.92em; }
+</style>
+</head>
+<body>
+<h1 id="databricks-dqx-functionality-summary">Databricks DQX - Functionality Summary</h1>
+<p><strong>Package</strong>: <code>databricks-labs-dqx</code> | <strong>Current Version</strong>: 0.13.0
+<strong>Docs</strong>: https://databrickslabs.github.io/dqx/
+<strong>GitHub</strong>: https://github.com/databrickslabs/dqx</p>
+<p>DQX is a PySpark data quality library for Databricks that adds quality checks to streaming and batch DataFrames, profiles data to generate rules automatically, and tracks metrics over time.</p>
+<hr />
+<h2 id="1-core-engine-applying-checks">1. Core Engine - Applying Checks</h2>
+<p>The central class is <code>DQEngine</code>. It takes a DataFrame and a list of rules, evaluates each check, and returns the DataFrame enriched with <code>_errors</code> and <code>_warnings</code> columns.</p>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.engine import DQEngine
+from databricks.sdk import WorkspaceClient
+
+engine = DQEngine(WorkspaceClient())
+
+# Apply checks - adds _errors / _warnings struct columns
+result_df = engine.apply_checks(df, checks)
+
+# Apply and split into good records / quarantine records
+good_df, bad_df = engine.apply_checks_and_split(df, checks)
+
+# Apply from dict/YAML metadata (no DQRule objects needed)
+result_df = engine.apply_checks_by_metadata(df, checks_metadata)
+good_df, bad_df = engine.apply_checks_by_metadata_and_split(df, checks_metadata)
+</code></pre>
+
+<p><strong>Output columns</strong>:
+- <code>_errors</code> - struct column listing all error-criticality failures for that row
+- <code>_warnings</code> - struct column listing all warn-criticality failures</p>
+<hr />
+<h2 id="2-defining-rules">2. Defining Rules</h2>
+<p>Rules can be defined as Python objects or as YAML/dict metadata (for no-code workflows).</p>
+<h3 id="python-class-syntax">Python class syntax</h3>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.rule import DQRule, Criticality
+from databricks.labs.dqx import check_funcs as F
+
+checks = [
+    DQRule(name=&quot;id_not_null&quot;,      check_func=F.is_not_null,        col_names=[&quot;id&quot;]),
+    DQRule(name=&quot;age_in_range&quot;,     check_func=F.is_in_range,        col_names=[&quot;age&quot;],     args={&quot;min_limit&quot;: 18, &quot;max_limit&quot;: 120}),
+    DQRule(name=&quot;country_in_list&quot;,  check_func=F.is_in_list,         col_names=[&quot;country&quot;], args={&quot;allowed&quot;: [&quot;Germany&quot;, &quot;France&quot;]}),
+    DQRule(name=&quot;id_unique&quot;,        check_func=F.is_unique,          col_names=[&quot;id&quot;],      criticality=Criticality.WARN),
+]
+</code></pre>
+
+<h3 id="yaml-metadata-syntax">YAML metadata syntax</h3>
+<pre class="codehilite"><code class="language-yaml">- criticality: error
+  name: id_not_null
+  check:
+    function: is_not_null
+    arguments:
+      column: id
+
+- criticality: warn
+  name: age_in_range
+  check:
+    function: is_in_range
+    arguments:
+      column: age
+      min_limit: 18
+      max_limit: 120
+</code></pre>
+
+<p><strong>Criticality levels</strong>: <code>error</code> (moves row to bad_df) | <code>warn</code> (flags row but keeps it in good_df)</p>
+<p><strong>Filter attribute</strong>: Apply a rule only to a subset of rows using a SQL expression filter.</p>
+<hr />
+<h2 id="3-check-functions">3. Check Functions</h2>
+<p>70+ built-in check functions in two categories.</p>
+<h3 id="row-level-checks-per-row-evaluation">Row-level checks (per-row evaluation)</h3>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>is_not_null</code></td>
+<td>Column must not be NULL</td>
+</tr>
+<tr>
+<td><code>is_not_empty</code></td>
+<td>String must not be empty</td>
+</tr>
+<tr>
+<td><code>is_not_null_and_not_empty</code></td>
+<td>Combined NULL and empty check</td>
+</tr>
+<tr>
+<td><code>is_null</code></td>
+<td>Column must be NULL</td>
+</tr>
+<tr>
+<td><code>is_empty</code></td>
+<td>String must be empty</td>
+</tr>
+<tr>
+<td><code>is_null_or_empty</code></td>
+<td>Column must be NULL or empty string</td>
+</tr>
+<tr>
+<td><code>is_in_range</code></td>
+<td>Value within min/max bounds (supports int, float, Decimal)</td>
+</tr>
+<tr>
+<td><code>is_in_list</code></td>
+<td>Value must be in allowed list</td>
+</tr>
+<tr>
+<td><code>is_not_in_list</code></td>
+<td>Value must not be in list</td>
+</tr>
+<tr>
+<td><code>is_equal_to</code></td>
+<td>Exact match (with optional tolerance)</td>
+</tr>
+<tr>
+<td><code>is_not_equal_to</code></td>
+<td>Not equal (with optional tolerance)</td>
+</tr>
+<tr>
+<td><code>is_not_greater_than</code></td>
+<td>Value &lt;= limit</td>
+</tr>
+<tr>
+<td><code>is_not_less_than</code></td>
+<td>Value &gt;= limit</td>
+</tr>
+<tr>
+<td><code>is_unique</code></td>
+<td>No duplicate values in column</td>
+</tr>
+<tr>
+<td><code>matches_pattern</code></td>
+<td>Regex pattern match</td>
+</tr>
+<tr>
+<td><code>is_valid_date</code></td>
+<td>Valid date with optional format</td>
+</tr>
+<tr>
+<td><code>is_valid_timestamp</code></td>
+<td>Valid timestamp with optional format</td>
+</tr>
+<tr>
+<td><code>is_valid_email</code></td>
+<td>Valid email address format</td>
+</tr>
+<tr>
+<td><code>is_valid_ipv4_address</code></td>
+<td>Valid IPv4 address</td>
+</tr>
+<tr>
+<td><code>is_valid_ipv6_address</code></td>
+<td>Valid IPv6 address</td>
+</tr>
+<tr>
+<td><code>is_valid_json</code></td>
+<td>Valid JSON string</td>
+</tr>
+<tr>
+<td><code>sql_expression</code></td>
+<td>Custom SQL expression returning boolean</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dataset-level-checks-cross-row-aggregate-evaluation">Dataset-level checks (cross-row / aggregate evaluation)</h3>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>has_no_duplicates</code></td>
+<td>No duplicate rows across given columns</td>
+</tr>
+<tr>
+<td><code>has_valid_schema</code></td>
+<td>DataFrame schema matches expected schema</td>
+</tr>
+<tr>
+<td><code>foreign_key</code></td>
+<td>Values exist in a reference table column</td>
+</tr>
+<tr>
+<td><code>compare_datasets</code></td>
+<td>Diff two DataFrames column by column</td>
+</tr>
+<tr>
+<td><code>aggregate_check</code></td>
+<td>COUNT/SUM/AVG/MIN/MAX vs threshold</td>
+</tr>
+<tr>
+<td><code>is_aggr_not_less_than</code></td>
+<td>Aggregate value must be &gt;= limit</td>
+</tr>
+<tr>
+<td><code>is_aggr_not_greater_than</code></td>
+<td>Aggregate value must be &lt;= limit</td>
+</tr>
+</tbody>
+</table>
+<h3 id="geometry-checks-geo">Geometry checks (<code>geo/</code>)</h3>
+<p>Spatial validation checks for geometry and geography columns (requires <code>sedona</code> or H3).</p>
+<h3 id="pii-detection-checks-pii-requires-pii-extra">PII detection checks (<code>pii/</code> - requires <code>[pii]</code> extra)</h3>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.pii.pii_detection_funcs import contains_pii
+
+checks = [DQRule(name=&quot;no_pii_in_notes&quot;, check_func=contains_pii, col_names=[&quot;notes&quot;],
+                 args={&quot;entities&quot;: [&quot;PERSON&quot;, &quot;EMAIL_ADDRESS&quot;, &quot;LOCATION&quot;], &quot;threshold&quot;: 0.7})]
+</code></pre>
+
+<p>Uses Microsoft Presidio + spaCy NLP models. Supports custom named entity recognizers.</p>
+<hr />
+<h2 id="4-data-profiling-and-automatic-rule-generation">4. Data Profiling and Automatic Rule Generation</h2>
+<p><code>DQProfiler</code> scans a DataFrame or table and produces statistical profiles. <code>DQGenerator</code> converts profiles into DQX rules automatically.</p>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.profiler.profiler import DQProfiler
+from databricks.labs.dqx.profiler.generator import DQGenerator
+from databricks.labs.dqx.config import InputConfig
+
+profiler = DQProfiler(ws)
+generator = DQGenerator(ws)
+
+# Profile the data
+profiles = profiler.profile_table(InputConfig(location=&quot;catalog.schema.my_table&quot;))
+
+# Generate rules from profiles
+rules = generator.generate_dq_rules(profiles, criticality=&quot;error&quot;)
+</code></pre>
+
+<p><strong>What the profiler detects</strong>: nullability, min/max, cardinality, string patterns, date ranges, numeric distributions.</p>
+<p><strong>DLT expectations</strong>: <code>DLTGenerator</code> converts profiles to Delta Live Tables <code>@dlt.expect</code> annotations.</p>
+<hr />
+<h2 id="5-ai-assisted-rule-generation-requires-llm-extra">5. AI-Assisted Rule Generation (requires <code>[llm]</code> extra)</h2>
+<p>Three levels of LLM assistance, all using the Databricks-hosted Claude model by default.</p>
+<h3 id="from-user-requirements-optional-schema">From user requirements + optional schema</h3>
+<pre class="codehilite"><code class="language-python">rules = generator.generate_dq_rules_ai_assisted(
+    user_instructions=&quot;Validate that age is between 0 and 150, email is valid, country is ISO code&quot;,
+    input_config=InputConfig(location=&quot;catalog.schema.table&quot;),  # optional - adds schema context
+)
+</code></pre>
+
+<h3 id="from-profiler-statistics">From profiler statistics</h3>
+<pre class="codehilite"><code class="language-python">profiles = profiler.profile_table(input_config)
+rules = generator.generate_dq_rules_ai_assisted(profiles=profiles)
+</code></pre>
+
+<h3 id="llm-based-primary-key-detection">LLM-based Primary Key detection</h3>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.llm.llm_engine import DQLLMEngine
+
+llm_engine = DQLLMEngine(ws)
+
+# Detect PKs using schema analysis
+pks = llm_engine.detect_primary_keys(input_config)
+
+# Automatically generate uniqueness rules from detected PKs
+rules = generator.generate_dq_rules_from_pk_detection(input_config)
+</code></pre>
+
+<hr />
+<h2 id="6-odcs-data-contract-integration-requires-datacontract-extra">6. ODCS Data Contract Integration (requires <code>[datacontract]</code> extra)</h2>
+<p>DQX natively reads <strong>Open Data Contract Standard (ODCS) v3.x</strong> contracts and generates rules from three sources within the contract.</p>
+<pre class="codehilite"><code class="language-python">rules = generator.generate_rules_from_contract(
+    contract_file=&quot;orders_contract.yaml&quot;,
+    process_text_rules=True,   # enable AI-assisted text rule generation
+    default_criticality=&quot;error&quot;
+)
+</code></pre>
+
+<h3 id="three-rule-types-generated-from-a-contract">Three rule types generated from a contract</h3>
+<table>
+<thead>
+<tr>
+<th>Rule Type</th>
+<th>Contract Source</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Predefined</strong></td>
+<td><code>required</code>, <code>unique</code>, <code>logicalTypeOptions</code></td>
+<td><code>is_not_null</code>, <code>is_unique</code>, <code>regex_match</code>, <code>is_in_range</code></td>
+</tr>
+<tr>
+<td><strong>Explicit DQX</strong></td>
+<td><code>quality</code> section with <code>engine: dqx</code> + <code>implementation</code></td>
+<td>Any DQX function embedded directly</td>
+</tr>
+<tr>
+<td><strong>Text-based (LLM)</strong></td>
+<td><code>quality</code> section with <code>type: text</code> + natural language description</td>
+<td>AI converts business logic to executable rules</td>
+</tr>
+</tbody>
+</table>
+<h3 id="supported-odcs-v3x-constraints-to-dqx-rules">Supported ODCS v3.x constraints to DQX rules</h3>
+<table>
+<thead>
+<tr>
+<th>ODCS Constraint</th>
+<th>DQX Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>required: true</code></td>
+<td><code>is_not_null</code></td>
+</tr>
+<tr>
+<td><code>unique: true</code></td>
+<td><code>is_unique</code></td>
+</tr>
+<tr>
+<td><code>pattern: regex</code></td>
+<td><code>regex_match</code></td>
+</tr>
+<tr>
+<td><code>minimum</code> / <code>maximum</code></td>
+<td><code>is_in_range</code> or <code>sql_expression</code></td>
+</tr>
+<tr>
+<td><code>minLength</code> / <code>maxLength</code></td>
+<td><code>sql_expression</code> (LENGTH check)</td>
+</tr>
+<tr>
+<td><code>format</code> (date/timestamp)</td>
+<td><code>is_valid_date</code> / <code>is_valid_timestamp</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="7-streaming-support">7. Streaming Support</h2>
+<p>DQX integrates directly with Spark Structured Streaming. Quality checks run on each micro-batch.</p>
+<pre class="codehilite"><code class="language-python"># Auto Loader ingestion with inline DQX checks
+stream_df = (spark.readStream
+    .format(&quot;cloudFiles&quot;)
+    .option(&quot;cloudFiles.format&quot;, &quot;json&quot;)
+    .load(source_path))
+
+engine = DQEngine(ws)
+
+# Apply checks to streaming DataFrame
+checked_stream = engine.apply_checks(stream_df, checks)
+
+# Write silver (good) and quarantine (bad) streams separately
+good_query = (checked_stream
+    .filter(F.col(&quot;_errors&quot;).isNull())
+    .writeStream.format(&quot;delta&quot;)
+    .option(&quot;checkpointLocation&quot;, silver_checkpoint)
+    .start(silver_path))
+
+bad_query = (checked_stream
+    .filter(F.col(&quot;_errors&quot;).isNotNull())
+    .writeStream.format(&quot;delta&quot;)
+    .option(&quot;checkpointLocation&quot;, quarantine_checkpoint)
+    .start(quarantine_path))
+</code></pre>
+
+<p><code>StreamingMetricsListener</code> tracks quality metrics across micro-batches for streaming pipelines.</p>
+<hr />
+<h2 id="8-multi-table-processing">8. Multi-Table Processing</h2>
+<p>Process multiple tables in a single run using <code>RunConfig</code> with wildcard patterns.</p>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.config import RunConfig, InputConfig, OutputConfig
+
+run_config = RunConfig(
+    tables=[
+        InputConfig(location=&quot;catalog.schema.*&quot;),          # all tables in schema
+        InputConfig(location=&quot;catalog.schema.orders_*&quot;),   # wildcard prefix
+    ],
+    exclude_tables=[&quot;catalog.schema.temp_*&quot;],              # skip temp tables
+    output=OutputConfig(location=&quot;catalog.dq_schema.results&quot;, mode=&quot;append&quot;),
+)
+
+manager = DQRuleManager(ws, run_config)
+manager.run()
+</code></pre>
+
+<p>Each table gets its rules from a configured storage backend (file, Delta table, workspace). Results are appended to a shared output table.</p>
+<hr />
+<h2 id="9-storage-backends-for-rules">9. Storage Backends for Rules</h2>
+<p>Rules (checks) can be persisted to and loaded from multiple backends.</p>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.config import (
+    WorkspaceFileChecksStorageConfig,
+    DeltaTableChecksStorageConfig,
+    VolumeChecksStorageConfig,
+)
+
+# Save to workspace file (YAML)
+engine.save_checks(rules, WorkspaceFileChecksStorageConfig(
+    location=&quot;/Workspace/Users/me/rules.yml&quot;
+))
+
+# Save to Delta table
+engine.save_checks(rules, DeltaTableChecksStorageConfig(
+    location=&quot;catalog.schema.dq_rules&quot;
+))
+
+# Save to Unity Catalog Volume
+engine.save_checks(rules, VolumeChecksStorageConfig(
+    location=&quot;/Volumes/catalog/schema/volume/rules.yml&quot;
+))
+
+# Load back
+loaded_rules = engine.load_checks(storage_config)
+</code></pre>
+
+<hr />
+<h2 id="10-summary-metrics-and-persistence">10. Summary Metrics and Persistence</h2>
+<pre class="codehilite"><code class="language-python">from databricks.labs.dqx.metrics_observer import DQMetricsObserver
+
+observer = DQMetricsObserver()
+result_df = engine.apply_checks(df, checks, metrics_observer=observer)
+
+# Get summary metrics
+metrics = observer.get_metrics_data()
+# =&gt; total_checks, passed_checks, failed_checks, pass_rate, run_timestamp ...
+
+# Persist results and metrics to Delta tables
+engine.save_results_in_table(result_df, output_config, summary_metrics=metrics)
+engine.save_summary_metrics(metrics, metrics_config)
+</code></pre>
+
+<p>Persisted metrics feed the <strong>AI/BI Dashboard</strong> (installed via <code>dqx install</code> or Databricks CLI), which shows:
+- <strong>Tab 1 - Data Quality Summary</strong>: overall pass rate, rule breakdown, breach register
+- <strong>Tab 2 - by Table (Time Series)</strong>: pass rate trend per table over time
+- <strong>Tab 3 - by Table (Full Snapshot)</strong>: cross-table heatmap at a point in time</p>
+<hr />
+<h2 id="11-dqx-app-fastapi-react">11. DQX App (FastAPI + React)</h2>
+<p>A web application deployable as a Databricks App (DAB) with:
+- Configuration management UI
+- AI-assisted rule generation from natural language input
+- Future: visual rule authoring, load/save rules from UI</p>
+<pre class="codehilite"><code class="language-bash"># Deploy the app to a Databricks workspace
+cd app/
+databricks bundle deploy
+databricks bundle run dqx_app
+</code></pre>
+
+<p>Backend: FastAPI with OBO (<code>On-Behalf-Of</code>) authentication using <code>X-Forwarded-Access-Token</code>.
+Frontend: React + TypeScript + Vite + TanStack Router. TypeScript types auto-generated from OpenAPI schema via orval.</p>
+<hr />
+<h2 id="12-check-validation">12. Check Validation</h2>
+<p>Before applying rules to a cluster, validate them locally to catch configuration errors.</p>
+<pre class="codehilite"><code class="language-python">validation_status = DQEngine.validate_checks(rules)
+
+if validation_status.has_errors:
+    for error in validation_status.errors:
+        print(error)
+else:
+    print(&quot;All rules valid&quot;)
+</code></pre>
+
+<hr />
+<h2 id="13-installation">13. Installation</h2>
+<pre class="codehilite"><code class="language-bash"># Core library
+pip install databricks-labs-dqx
+
+# With optional extras
+pip install &quot;databricks-labs-dqx[llm]&quot;           # AI-assisted rule generation
+pip install &quot;databricks-labs-dqx[pii]&quot;           # PII detection
+pip install &quot;databricks-labs-dqx[datacontract]&quot;  # ODCS contract support
+pip install &quot;databricks-labs-dqx[llm,pii,datacontract]&quot;  # all extras
+
+# Workspace deployment (creates workflows, dashboard, SQL warehouse)
+databricks labs install dqx
+</code></pre>
+
+<hr />
+<h2 id="quick-reference-feature-matrix">Quick Reference - Feature Matrix</h2>
+<table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Extra Required</th>
+<th>Key Class / Function</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Apply row-level checks</td>
+<td>none</td>
+<td><code>DQEngine.apply_checks</code></td>
+</tr>
+<tr>
+<td>Apply dataset checks</td>
+<td>none</td>
+<td><code>DQEngine.apply_checks</code> (dataset-level funcs)</td>
+</tr>
+<tr>
+<td>Split good/bad rows</td>
+<td>none</td>
+<td><code>DQEngine.apply_checks_and_split</code></td>
+</tr>
+<tr>
+<td>Structured Streaming</td>
+<td>none</td>
+<td><code>DQEngine.apply_checks</code> on streaming df</td>
+</tr>
+<tr>
+<td>Multi-table runs</td>
+<td>none</td>
+<td><code>DQRuleManager</code> + <code>RunConfig</code></td>
+</tr>
+<tr>
+<td>Data profiling</td>
+<td>none</td>
+<td><code>DQProfiler.profile_table</code></td>
+</tr>
+<tr>
+<td>Rule generation from profiles</td>
+<td>none</td>
+<td><code>DQGenerator.generate_dq_rules</code></td>
+</tr>
+<tr>
+<td>AI-assisted rule generation</td>
+<td><code>[llm]</code></td>
+<td><code>DQGenerator.generate_dq_rules_ai_assisted</code></td>
+</tr>
+<tr>
+<td>LLM primary key detection</td>
+<td><code>[llm]</code></td>
+<td><code>DQLLMEngine.detect_primary_keys</code></td>
+</tr>
+<tr>
+<td>ODCS data contract support</td>
+<td><code>[datacontract]</code></td>
+<td><code>DQGenerator.generate_rules_from_contract</code></td>
+</tr>
+<tr>
+<td>PII detection checks</td>
+<td><code>[pii]</code></td>
+<td><code>pii_detection_funcs.contains_pii</code></td>
+</tr>
+<tr>
+<td>Geometry/geography checks</td>
+<td>none</td>
+<td><code>geo/check_funcs</code></td>
+</tr>
+<tr>
+<td>Summary metrics + dashboard</td>
+<td>none</td>
+<td><code>DQMetricsObserver</code> + <code>dqx install</code></td>
+</tr>
+<tr>
+<td>DQX Web App</td>
+<td>none (DAB deploy)</td>
+<td><code>app/</code> FastAPI + React</td>
+</tr>
+</tbody>
+</table>
+</body>
+</html>
